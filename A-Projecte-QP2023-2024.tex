@@ -1,0 +1,379 @@
+\documentclass{article}
+\usepackage[catalan]{babel}
+\usepackage[pdftex]{graphicx}
+\usepackage{color}
+\usepackage{xcolor}
+\usepackage{svg}
+\definecolor{LightGray}{gray}{0.95}
+\usepackage{fancyvrb, minted}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[letterpaper, margin = 2.5cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\usepackage{amsmath, amsfonts, amssymb} 
+\usepackage{hyperref, url}  
+\usepackage{fancyhdr}
+
+\DeclareMathOperator*{\argmin}{argmin}
+
+\title{Agrupació de dades en k-clústers \\ \large Avaluació experimental d'algorismes}
+\author{Mateu Villaret, Natasha Trojan, Biel Sevillano, Ramon Mato}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\tableofcontents
+
+\newpage
+
+\section{Introducció}
+Els algorismes d'agrupació (\textit{clustering} en anglès) divideixen un conjunt de punts en un espai $\mathbb{K}^d$ en $k \in \mathbb{N}$ grups o «clústers» segons la seva similitud estadística, sovint definint-se una mètrica per poder tenir una distància amb la qual poder quantificar aquesta similitud. Amb això es troben grups de punts de dades similars que es poden avaluar estadísticament.
+\\\\
+Els algorismes d'agrupació tenen les seves arrels en els anys 1950, quan J.B. MacQueen va idear un mètode per agrupar dades en clústers basant-se en les mitjanes dels punts dins de cada clúster que constitueixen centroides, anomenant l'algorisme k-mitjanes (\textit{k-means} en anglès), on $k$ representa el nombre desitjat de clústers.
+\\\\
+Tot i la seva simplicitat aparent, $k$-mitjanes ha demostrat ser una eina estadística poderosa en una gamma ampla d'aplicacions, des de la segmentació de clients en màrqueting fins a l'anàlisi d'imatges mèdiques. Les aplicacions en la informàtica se centren principalment en la ciència de dades i l'aprenentatge automàtic per la seva eficiència computacional i capacitat per gestionar grans volums de dades.
+
+\subsection{Objectius}
+En aquest projecte l'objectiu és fer la implementació de l'algorisme d'agrupació $k$-mitjanes i al menys dos variants més, i fer un estudi experimental que els comparés respecte els seus temps d'execució i la qualitat de les agrupacions obtingudes.
+\\\\
+Per a un funcionament eficient dels algorismes també cal fer servir heurístiques per fer les assignacions inicials de punts als clústers. S'han triat una sèrie d'algorismes que implementen aquestes heurístiques, que es detallaran més endavant. A més a més, per estudiar la qualitat de les particions fetes, s'han implementat una sèrie de mesures, tant internes als clústers (intra-) com externes a aquests (inter-), és a dir, globals al conjunt de dades.
+
+
+\section{Algorismes d'agrupació}
+\subsection{Fonaments}
+Per a cada clúster es defineix un centroide, que és el punt respecte el qual es mesura la distància als punts de dades de l'estadística, que pot formar-ne part o no. L'objectiu d'aquests algorismes és trobar el nombre mínim de clústers amb els quals es pot descriure més fidelment les similituds en una estadística donada.
+\begin{equation}
+	\argmin_{|K|}\left\{\sum_{K_i \in K}{\sum_{\mathbf{p} \in P_i{D(\mathbf{p}, \mathbf{c}_i})}}\right\}
+\end{equation}
+On $D(a, b)$ és la funció de distància emprada, $K$ és el conjunt de clústers, $K_i \in K$ és cada clúster, $P_i \subset P$ és el conjunt de punts del clúster $K_i$ i $\mathbf{c}_i$ és el centre d'aquest. Per tant, un clúster es pot definir com a $K_i \in K = {P_i, \mathbf{c}}$
+\\\\
+Per tal de calcular les agrupacions es realitza una sèrie d'iteracions en les quals s'assignen punts a cada clúster segons el centroide més proper i després es recalculen els centroides. L'algorisme continua fins que s'assoleix un criteri de qualitat de les agrupacions o s'executa un nombre màxim d'iteracions.
+\begin{algorithm}
+	\caption{Algorisme d'agrupació genèric amb un nombre fixe de clústers}
+	\begin{algorithmic}[1]
+		\Ensure{$|K| \geq 2$}
+		\State{$N$: nombre d'iteracions màxim}
+		\State{$n$: nombre d'iteracions executades}
+		\State{$q$: si s'ha assolit qualitat suficient}
+		\State{$n := 0$}
+		\State \Call{Assignació Inicial}{$P$, $K$}
+		\While{$¬q \land n < N$}
+			\ForAll{$p \in P$} \Comment{Assignació de punts a clústers}
+				\ForAll{$c \in K_i \in K$}
+					\State{$c_{min} = \argmin_{c}\{D(p, c)\}$}
+					\State{$K_p := \{K_p \in K | p \in K_p\}$}
+					\If{$c_{min} \notin K_p$}
+						\State{$K_p := K_p - \{p\}$}
+						\State{$K_i := K_i \cup \{p\}$}
+					\EndIf
+				\EndFor
+			\EndFor
+			\ForAll{$K_i \in K$} \Comment{Recàlcul de centroides}
+				\State{$c_i$ :=} \Call{Càlcul centroide}{$P_i \in K_i$}
+			\EndFor
+			\State{$q$ :=} \Call{Càlcul qualitat}{$K$}
+			\State{$n := n + 1$}
+		\EndWhile
+	\end{algorithmic}
+\end{algorithm}
+\\\\
+El criteri d'assignació inicial de punts a clústers a emprar, tant la quantitat de clústers inicial com els centroides inicials, és empíric, depenent de la naturalesa de l'estadística a tractar.
+\subsection{k-mitjanes}
+L'algorisme d'agrupació més conegut i emprat fa servir la mitjana aritmètica per definir els centroides dels clústers.
+\begin{equation}
+	\mathbf{c}_i = E\{K_i \in K\} = \frac{1}{|K_i|} \cdot \sum_{\mathbf{p} \in P_i}{\mathbf{p}}
+\end{equation}
+I la funció de distància emprada és l'euclidiana.
+\begin{equation}
+	D(\mathbf{p}, \mathbf{c}) = \|\mathbf{p} - \mathbf{c}\| = \sqrt{(\mathbf{p} - \mathbf{c})^T \cdot (\mathbf{p} - \mathbf{c})}
+\end{equation}
+Per millorar el rendiment, normalment es fa servir la norma al quadrat, eliminant la passa costosa de realitzar l'operació d'arrel quadrada en tot els punts del conjunt de dades.
+\\\\
+El cost de calcular la mitjana aritmètica és $\mathbf{\theta(k \cdot d)}$, ja que es pot guardar dinàmicament la suma de cada coordenada dels punts d'un clúster, actualitzant-la quan s'afegeixen o es treuen punts en aquest.
+
+\subsection{k-medianes}
+Aquest algorisme es fa servir més sovint en estadístiques sobre espais de nombres comptables, amb la funció de distància emprada essent la de Manhattan (o Gray en espais ${\mathbb{Z}_2}^r$), en la qual només hi ha increments en una sola dimensió. L'exemple típic és el de l'espai $\mathbb{Z}^2$, que es pot visualitzar com recórrer una graella, en la qual no hi ha moviment diagonal. Aquest algorisme fa servir com a centroides les medianes de cada clúster. Les medianes es computen per cada dimensió de l'estadística. La mediana té la propietat que és més resistent a aberracions en l'estadística. 
+\begin{equation}
+	\mathbf{c_i} = \mathrm{med}\{P_i \in K_i \in K\} = \begin{bmatrix}
+		\mathrm{med}\{p_1\} \\
+		\mathrm{med}\{p_2\} \\
+		\vdots \\
+		\mathrm{med}\{p_r\} 
+	\end{bmatrix}
+\end{equation}
+Per trobar la mediana de cada dimensió es poden generar $d$ llistes amb els valors dels punts del clúster a cada dimensió i emprar l'algorisme Quickselect a cadascuna d'aquestes llistes sobre el punt $|k \in K|/2$, resultant en un cost de $\Theta(d \cdot |k|)$ per calcular el centroide.
+\subsection{k-medoides}
+Aquest algorisme empra punts existents al conjunt de dades com a centroides, al contrari que els algorismes anteriors, a on els centroides poden ser «ficticis». Un dels avantatges de l'algorisme és que pot fer servir funcions de distància arbitràries, encara que en la majoria de casos, s'empra la mateixa que la de k-mitjanes -- l'euclídea. Com a medoides dels clústers es trien aquells punts que tinguin la suma de distàncies entre ells i la resta de punts del clúster mínima. Aquest mètode de càlcul de centres és el mes costós, ja que per cada clúster $k$ cal fer un recorregut de dos nivells pels punts d'aquest, comparant totes les distàncies i cercant-ne la menor, resultant en un cost de $\Theta(|k|^2)$.
+\begin{equation}
+	\mathbf{c_i} = \argmin_{\mathbf{c}}\left\{\sum_{\mathbf{p} \in P_i}{D(\mathbf{p}, \mathbf{c})}\right\}
+\end{equation}
+\subsection{Correctesa i optimalitat}
+Si bé els algorismes d'agrupació no asseguren una optimalitat global, sí que donen una optimalitat local minimitzant la suma de distàncies dels elements d’un clúster al seu centroide.
+\\\\
+Després de tot, sempre s’agafarà el centroide de cada clúster com a centre i que sempre es tria el centre més proper de cada element per la mètrica específica. Això provoca que, donades les situacions idònies, es minimitzi la suma de distàncies. Aquestes situacions concretes tenen les propietats més adients per a l’algoritme:
+\begin{itemize}
+    \item Uns grups d’elements en boles tals que el punt mig sigui clarament el centre amb menor suma de distàncies, ja que quan més semblant sigui la toplogia de l'agrupació a una bola, més uniformes són les distàncies al centre.
+    \item Un valor de k semblant al número de grups de punts clarament separats ja que, en cas contrari, sobraríen centres i les assignacions dels elements podríen no resultar en sumes de distàncies les mínimes possibles.
+\end{itemize}
+Pel que fa l'optimalitat, els algorismes d'agrupació no prometen que la partició que faran serà òptima, degut a que treballen per optimalitat local i només en casos específics proporcionen una partició propera a l'òptima. En general, s'obtindrà aquesta partició quan hi hagin clústers boliformes amb un centre ben definit i distàncies entre els centroides dels clústers prou més grans que els radis d'aquests grups boliformes.
+\subsection{Complexitat}
+La complexitat computacional dels algorismes d'agrupació és NP-difícil, sobretot si es dissenyen de manera naïf. Dit això, si s'apliquen certes heurístiques, com ara donar un nombre objectiu de clústers, emprar algorismes d'inicialització ràpids o emprar criteris empírics per determinar el nombre de clústers òptim, la complexitat es pot reduir a P.
+
+
+\section{Disseny i implementació de l'algorisme i variants}
+\subsection{Assignació inicial}
+El primer pas en qualsevol algorisme d'agrupació és assignar \textit{a priori} a quin clúster pertanyeran els punts d'un conjunt de dades i els centres d'aquests clústers. Per a fer-ho ràpidament, existeixen algorismes d'assignació que apliquen diferents heurístiques.
+\subsubsection{Assignació aleatòria}
+En aquest criteri, s'assignen els punts als clústers inicials aleatòriament, corregint-se després a través de les iteracions del propi algorisme de clusterització.
+\\\\
+El cost d'aquesta assignació és $\mathbf{\theta(n)}$ ja que es fa un recorregut pels n punts donats inicialment + la crida a la funció que recalcula els centres, on per cada clúster es recorre les dimensions del seu centre resultant un cost $\mathbf{\theta(k*d)}$ sent $d$ el número de dimensions actual. 
+\subsubsection{Assignació de Forgy (punts aleatoris)}
+En aquest criteri d'assignació, en comptes d'assignar punts a clústers arbitraris, s'escullen punts existents al conjunt de dades com a centroides dels clústers inicials, i després es procedeix amb l'algorisme d'agrupació, que assigna punts als clústers definits per aquests centroides.
+\\\\
+En aquest cas el recorregut per l'assignació inicial es fa sobre els k clústers per tant tindrà un cost $\mathbf{\theta(k)}$, sent $k$ el número de clústers.
+\subsubsection{k-means++}
+És similar a l'assignació de Forgy en que s'escullen punts del conjunt de dades per actuar com a centroides inicials, però és més involucrat pel fet de realitzar una preoptimització de les assignacions a clústers.
+\\\\
+El cost es basa en un recorregut pels $k$ clústers i un recorregut pels $n$ punts d'entrada i per cada punt per les seves $d$ dimensions com podem  veure al pseudocodi del $Algorithm 2$ a continuació, per tant obtindriem un cost de $\mathbf{\theta(k*n*d)}$, sent aquesta l'assignació inicial mes costosa.
+\\\\
+En acabar la part d'assignació segons Random, Forgy o K++, es fa una crida a la funció actualitzar clústers que mentres no haguem assolit el número màxim d'iteracions (paràmetre d'entrada demanat com a $fi$), recalcula els centres recorrent els n punts del dataset calculant la distància euclidea entre els punts i els centres dels k clusters donant aixi un cost de $\mathbf{\theta(fi*n*k)}$.
+
+\begin{algorithm}
+    \caption{Algorisme d'assignació inicial k-means++}
+    \begin{algorithmic}[1]
+        \State{$k_ini$}: Nombre de clústers inicial
+        \State{$P_c$}: Punts no triats com a centroides candidats
+        \State{$c \in k_1 \in K :=$} \Call{Distribució aleatòria uniforme}{P}
+        \State{$P_c := P_c - {c}$}
+        \For{$i := 2$ \textbf{to} $k_{ini}$}
+            \State{$D(c)$}: llistes de les distàncies de cada $p \in P_c$ a $c$ 
+            \ForAll{$p \in P_c$}
+                \For{$j := 1$ \textbf{to} $i - 1$}
+                    \State{$D(c_j \in k_j) := D(c_j \in k_j) \cup \min$} \Call{Distància}{$p$, $c_i$}
+                \EndFor
+                \State{$c_i \in k_i := $} \Call{Distribució aleatòria uniforme}{$D(c_j)^2$}
+            \EndFor
+        \EndFor
+    \end{algorithmic}
+\end{algorithm}
+
+\newpage
+\section{Configuració experimental}
+La part més important del projecte es basa en l'experimentació per tal de trobar la k-òptima i la comparació de la qualitat de les particions, a continuació es detalla la metodologia experimental emprada, la generació de mostres, el seu processament i la seva respectiva anàlisi.
+\subsection{Generació de les mostres}
+Les mostres, generades per un script de Python, estan dividides en seccions segons la informació que s'analitza. Cada conjunt de dades pertany a una o vàries seccions segons si estava etiquetat o si tenia una $k$ donada per defecte. D'aquesta manera, s'han fet 30 execucions per a cada variant de l'algoritme, extreient la següent informació.
+
+\subsection{Processament de les mostres}
+
+\subsubsection{Mesures internes}
+En aquesta secció pertanyen tots els datasets. S'han calculat 3 mesures internes diferents i cada una d'aquestes s'ha comparat en mitjana entre les diferents variants en una gràfica de barres. 
+\begin{itemize}
+    \item La distància intraclúster, la mitjana de les mitjanes de distàncies entre punts d'un mateix clúster.
+    \item La raó entre la distància màxima i mínima entre els centres dels $k$ clústers de l'execució. 
+    \item La suma de les traces de totes les matrius de covariànces de tots els clusters, per tenir la suma de les distàncies de cada punt al seu centre.
+\end{itemize}
+
+\subsubsection{Mesura externa}
+Per als datasets etiquetats que tenen un \textit{groundtruth} donat, de l'1 al 3, es calcula el Rand Index en base al \textit{groundtruth}, és a dir, les seves etiquetes.
+
+\subsubsection{Càlcul de la k òptima}
+Per als datasets que no tenen una k definida, el 4 i el 5, es calcula la seva k òptima fent proves en un rang de k = 1 fins k = 10 i aplicant el mètode del colze amb la mesura interna de les traces. Per a cada execució també es pot veure el valor de totes les mesures internes per a cada k.
+
+\subsubsection{Visualització del dataset 6}
+Aprofitant que el dataset 6 és bidimensional i, per tant, molt fàcil de visualitzar en un pla. També s'ha representat visualment els resultats de totes les execucions amb aquest dataset.
+
+\subsection{Mesures internes i externes}
+Podem veure en els resultats de les mesures diferències d'afavoriments segons la mesura analitzada. Un exemple molt clar són els resultats del dataset 6, que ens mostra que poden variar molt els resultats d'una mesura a una altra.
+\\\\
+Els resultats de la mesura interna de raó són més favorables per a les variants de $k$-mitjanes i $k$-medianes. Mentre que les altres dues mesures internes afavoreixen el $k$-medianes i $k$-medoides.
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[b]{1.1\linewidth}
+    \includesvg[width=8cm]{GRAPHICS/6-Mesura_interna_intra.svg}
+    \caption{Mesura interna intra del dataset 6.}
+  \end{minipage}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[b]{1.1\textwidth}
+    \includesvg[width=8cm]{GRAPHICS/6-Mesura_interna_ratio.svg}
+    \caption{Mesura interna ratio del dataset 6.}
+  \end{minipage}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[b]{1.1\textwidth}
+    \includesvg[width=8cm]{GRAPHICS/6-Mesura_interna_traces.svg}
+    \caption{Mesura interna traces del dataset 6.}
+  \end{minipage}
+\end{figure}
+
+\newpage
+En el cas de les mesures externes, els resultats són especialment regulars. Comparant-se amb el \textit{groundtruth}, pràcticament totes les variants aconsegueixen resultats similars.
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[b]{1.1\textwidth}
+    \includesvg[width=8cm]{GRAPHICS/2-Mesura_externa.svg}
+    \caption{Mesura interna traces del dataset 6.}
+  \end{minipage}
+\end{figure}
+
+\newpage
+Referent als temps d'execució de les diferents variants, tenim que el $k$-medoids és clarament l'algoritme menys eficient temporalment.
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[b]{1\textwidth}
+    \includesvg[width=\textwidth]{GRAPHICS/3-Temps_execucio.svg}
+    \caption{Temps d'execució del dataset 3.}
+  \end{minipage}
+\end{figure}
+
+\subsection{K-òptima}
+Es pot veure una gran majoria d'execucions amb gràfiques de la mesura de traces fent una corba pròpia del mètode del colze.
+\\
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[b]{0.4\textwidth}
+    \includesvg[width=\textwidth]{GRAPHICS/4-K-optima_mitjana_forgy_traces.svg}
+    \caption{DS 4 ; k-means ; Forgy}
+  \end{minipage}
+  \hfill
+  \begin{minipage}[b]{0.4\textwidth}
+    \includesvg[width=\textwidth]{GRAPHICS/5-K-optima_medoid_forgy_traces.svg}
+    \caption{DS 5 ; k-medoid ; Forgy}
+  \end{minipage}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[b]{0.4\textwidth}
+    \includesvg[width=\textwidth]{GRAPHICS/4-K-optima_mitjana_KMEANS++_traces.svg}
+    \caption{DS 4 ; k-means ; k-means++}
+  \end{minipage}
+  \hfill
+  \begin{minipage}[b]{0.4\textwidth}
+    \includesvg[width=\textwidth]{GRAPHICS/5-K-optima_mitjana_forgy_traces.svg}
+    \caption{DS 5 ; k-means ; Forgy}
+  \end{minipage}
+\end{figure}
+
+Per part de la resta de mesures internes, les dades són poc uniformes i no formen colzes masses vegades.
+\\\\
+Aquí hi ha uns exemples de la mesura interna del ratio. Es pot veure una tendència a decrementar molt en el moment en que hi ha més de dos centres, ja que comencen a haver-hi més d'una sola distància entre centres. A més a més, també podem veure com la corba pot arribar a ser bastant uniforme.
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[b]{0.4\textwidth}
+    \includesvg[width=\textwidth]{GRAPHICS/4-K-optima_mediana_forgy_ratio.svg}
+    \caption{DS 4 ; k-medians ; Forgy}
+  \end{minipage}
+  \hfill
+  \begin{minipage}[b]{0.4\textwidth}
+    \includesvg[width=\textwidth]{GRAPHICS/4-K-optima_medoid_forgy_ratio.svg}
+    \caption{DS 4 ; k-medoid ; Forgy}
+  \end{minipage}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[b]{0.4\textwidth}
+    \includesvg[width=\textwidth]{GRAPHICS/5-K-optima_mediana_forgy_ratio.svg}
+    \caption{DS 5 ; k-medians ; Forgy}
+  \end{minipage}
+  \hfill
+  \begin{minipage}[b]{0.4\textwidth}
+    \includesvg[width=\textwidth]{GRAPHICS/5-K-optima_medoid_forgy_ratio.svg}
+    \caption{DS 5 ; k-medoid ; Forgy}
+  \end{minipage}
+\end{figure}
+
+
+La mesura interna intraclúster sí que té més tendència a formar corbes. Tot i així, té certa inestabilitat en els valors de $k$ més alts a trencar la tendència asimptòtica que portava.
+
+\begin{figure}[H]
+  \centering
+  \begin{minipage}[b]{0.4\textwidth}
+    \includesvg[width=\textwidth]{GRAPHICS/4-K-optima_mediana_forgy_intra.svg}
+    \caption{DS 4 ; k-medians ; Forgy}
+  \end{minipage}
+  \hfill
+  \begin{minipage}[b]{0.4\textwidth}
+    \includesvg[width=\textwidth]{GRAPHICS/4-K-optima_mediana_KMEANS++_intra.svg}
+    \caption{DS 4 ; k-medians ; K++}
+  \end{minipage}
+  \begin{minipage}[b]{0.4\textwidth}
+    \includesvg[width=\textwidth]{GRAPHICS/5-K-optima_mitjana_forgy_intra.svg}
+    \caption{DS 5 ; k-means ; Forgy}
+  \end{minipage}
+  \hfill
+  \begin{minipage}[b]{0.4\textwidth}
+    \includesvg[width=\textwidth]{GRAPHICS/5-K-optima_mitjana_KMEANS++_intra.svg}
+    \caption{DS 5 ; k-means ; K++}
+  \end{minipage}
+\end{figure}
+
+És important recalcar, com es pot veure a totes les figures d'aquest apartat, que el criteri implementat per tal d'escollir la $k$ òptima escull sempre valors relativament petits de $k$. És molt probable que les ponderacions aribtràries fetes servir per escollir el colze siguin massa poc restrictives i provoquin una elecció de la k-òptima massa d'hora. 
+
+\subsection{Visualització}
+Es pot veure una execució visual de l'algoritme $k$-mitjanes amb l'assignació inicial de Forgy aplicat en el dataset 6.
+Aquesta execució en particular aconsegueix una agrupació correcta, ajuntant com toca els punts dels tres cercles més propers entre ells per tal de formar un únic clúster que, degut a la naturalesa del algorisme, seria la part més improbable.
+
+\begin{figure} [H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{GRAPHICS/6-pla_2-dimensional.png}
+    \caption{Visualització de clustering del dataset 6.}
+    \label{fig:enter-label}
+\end{figure}
+
+\section{Conclusions}
+
+Les assignacions inicials no presenten grans diferències si es comparen amb les variants de càlcul de centroides. K++ és concretament la més diferent de totes.
+\\\\
+En quant a les variants de càlculs de centres, varíen bastant en cada mesura interna i $k$-medoides és especialment ineficient temporalment. $k$-mitjanes i $k$-medianes són bastant semblants en resultats.
+\\\\
+Les mesures externes no ens diuen molt per poder diferenciar variants, els resultats en mitjana són molt semblants i tots tenen valors diferents segons el dataset escollit.
+\\\\
+El càlcul de la $k$ òptima es fa amb criteris arbitraris que provoquen resultats amb valors de $k$ bastant petits, però les gràfiques de la mesura interna escollida per decidir el valor de la $k$, la suma de traces de les matrius de covariança dels clústers, forma corbes molt idònies per aplicar el mètode del colze.
+
+\section{Descripció del procés d'autoaprenentatge i bibliografía}
+\subsection{Metodologia}
+La metodologia que hem seguit durant el projecte s'ha basat en la repartició de tasques paral·leles per anar distribuint i avançant consecutivament amb totes les parts del projecte. 
+\\\\
+Des d'un primer moment es va crear un repositori de Github per tal de tenir un codi comú accessible des de qualsevol lloc. També es va fer un plantejament inicial on vam segmentar les parts del projecte demanades i els hi vam assignar una data límit per anar avançant en ordre. En tenir tres setmanes, hem dedicat una setmana aproximadament a cada part esmentada a l'enunciat, tot i que per la part d'experimentació s'ha hagut de dedicar més hores per tal d'entendre millor les dades que recollíem en anar fent el seguit d'execucions.
+\\\\
+En primer lloc, en la part d'implementació hem anat repartint a mesura que anàvem entenent que necessitàvem per fer tot el que es demanava, cada membre del grup s'ha encarregat de fer o bé una variant de l'algorisme o bé l'algorisme estàndard, fixant-nos en deixar constància en cada moment de la feina avançada per tal que es pogués tenir traçabilitat del codi programat per un altre company.
+\\\\
+En la segona part, continuant amb la línia de la primera, hem intentat que cada membre s'encarregués del càlcul d'una de les mesures, de tal manera que tots toquéssim una mica de cada. Hem fet execucions a través d'un script de Python que ens generava les dades de sortida per tal d'estudiar i veure quines variants de l'algorisme feien una repartició més bona, o quines tardaven menys en executar-se, o quines tenien unes mesures més bones.
+\\
+Finalment, ens hem centrat en fer una anàlisi de les dades recollides, hem fet la mitjana sobre les execucions fetes per cada variant i cada mesura, i hem recollit les dades en gràfiques per tal de fer la comparació més visual, documentant totes les conclusions i detallant el procés d'estudi i aprenentatge en el document present.
+
+\subsection{Aprenentatge}
+Pel que fa a l'aprenentatge, aquest projecte ens ha donat l'oportunitat de ser autodidactes i de tenir més llibertat a l'hora de recercar i aprendre pel nostre compte. Per tal d'entendre el funcionament de l'algorisme, així com la seva història, les seves aplicacions i les possibles variants, hem hagut de fer una recerca d'informació per complementar els nostres coneixements i afegir nous algorismes a la llista. També hem hagut de consultar com podíem recollir dades d'execucions amb grans volums d'informació per estudiar-les posteriorment, on hem acabat usant bibliotques per generar gràfiques com Pandas de Python i funcions com srand() i rand() per generar nombres aleatoris.
+\\\\
+També ens ha anat molt bé per refrescar conceptes i pràctiques d'altres assignatures, així com la manera de recórrer i captar dades de fitxers de valors separats per comes per tal de llegir els conjunts de dades, o el repàs de les bases teòriques de la construcció de classes per tal de tenir el codi més ordenat, llegible i modificable.
+\\\\
+Per altra banda, ens ha ajudat molt tenir la coneixença de com s'estudia i s'analitza bé un algorisme (vist a classe de problemes), així com fer una expressió formal de les dades inicials i del procés iteratiu, saber com escriure pseudocodi clar per facilitar la implementació dels algorismes, i la importància d'analitzar la correctesa i la complexitat dels algorismes. 
+\\\\
+Finalment, ha estat vital la col·laboració dels membres del grup, hem après a comunicar-nos millor ja que, per molt que no sigui el primer treball en grup, sempre acabem traient maneres per millor gestionar la feina, i ens hem apropat més a l'experiència de gestionar les relacions entre un grup de treball i tot el procés de repartiment de tasques que ens acabarem trobant en el món laboral.
+
+\subsection{Bibliografía}
+
+La nostra principal font ha estat la Viquipèdia. Degut a la relativa simplicitat dels algoritmes i a que l'enunciat del projecte ja tenia suficients paraules clau per guiar la recerca, no era necessari trobar gaire més informació específica.
+\\\\
+K-means clustering: \url{https://en.wikipedia.org/wiki/K-means_clustering}
+\\\\
+K-medians clustering: \url{https://en.wikipedia.org/wiki/K-medians_clustering}
+\\\\
+K-medoids: \url{https://en.wikipedia.org/wiki/K-medoids}
+\\\\
+K-means ++: \url{https://en.wikipedia.org/wiki/K-means%2B%2B}
+
+\newpage
+\appendix
+\section{Gràfiques}
+
+\end{document}
